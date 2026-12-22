@@ -1,0 +1,47 @@
+name: Android APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'AstraAI-native-source-v0.3.0.zip'
+      - '.github/workflows/android.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract Android project
+        run: |
+          unzip -q AstraAI-native-source-v0.3.0.zip -d /tmp/astra-src
+          cp -a /tmp/astra-src/astra-native/. .
+      - name: Fetch pinned llama.cpp source
+        run: |
+          mkdir -p app/src/main/cpp/llama.cpp
+          git -C app/src/main/cpp/llama.cpp init
+          git -C app/src/main/cpp/llama.cpp remote add origin https://github.com/ggml-org/llama.cpp.git
+          git -C app/src/main/cpp/llama.cpp fetch --depth 1 origin 20ec61bb6296e42c27a8fb0e95baf6e7792897f0
+          git -C app/src/main/cpp/llama.cpp checkout --detach FETCH_HEAD
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Accept Android SDK licenses
+        run: yes | sdkmanager --licenses
+      - name: Install Android NDK and CMake
+        run: sdkmanager "ndk;29.0.13113456" "cmake;3.31.6" "platforms;android-36"
+      - name: Build debug APK
+        env:
+          CMAKE_BUILD_PARALLEL_LEVEL: '2'
+        run: gradle --no-daemon --max-workers=2 assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: astra-ai-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
